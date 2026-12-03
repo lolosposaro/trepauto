@@ -4,57 +4,59 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Trepauto</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
-    <div id="menu" class="panel">
-      <h1>Trepauto</h1>
-      <p class="sub">Llegá a la cima sin perder nada de la caja.</p>
-      <div class="row">
-        <section>
-          <h2>Vehículo</h2>
-          <div class="choices" id="vehicles"></div>
-          <h2>Color</h2>
-          <div id="colors"></div>
-          <h2>Pista</h2>
-          <div class="choices" id="tracks"></div>
-        </section>
-        <section class="grow">
-          <h2>Carga <span id="loadInfo"></span></h2>
-          <div id="items"></div>
-          <p class="hint">Click para cargar (máx. 6). 🪢 para atarlo con un pulpo (máx. 3). Lo que va suelto vale ×1.5.</p>
+    <div id="menu">
+      <header class="brandbar"><b class="yellow">trepauto</b><span class="dim"> — llegá a la cima sin perder nada de la caja</span><span class="blink">█</span></header>
+      <div class="cols">
+        <div class="side">
+          <section class="panel"><h2 class="ptitle"><span class="key">[1]</span> vehículo</h2><div class="list" id="vehicles"></div></section>
+          <section class="panel"><h2 class="ptitle"><span class="key">[2]</span> color</h2><div id="colors"></div></section>
+          <section class="panel"><h2 class="ptitle"><span class="key">[3]</span> pista</h2><div class="list" id="tracks"></div></section>
+        </div>
+        <section class="panel grow"><h2 class="ptitle"><span class="key">[4]</span> carga <span class="dim" id="loadInfo"></span></h2>
+          <div class="list" id="items"></div>
+          <p class="hint">click = cargar (máx. 6) · <span class="aqua">◆</span> = atar con pulpo (máx. 3) · suelto vale <span class="aqua">×1.5</span></p>
         </section>
       </div>
-      <button id="start" class="big">¡Arrancar!</button>
-      <p class="keys">W/↑ acelerar · S/↓ frenar/atrás · A D/← → dobla · E/Q marcha (1ª suave, 2ª rápida) · Espacio freno de mano · R reiniciar · M sonido</p>
+      <button id="start" class="btn primary">▶ arrancar <span class="k">[enter]</span></button>
     </div>
 
     <div id="hud" hidden>
-      <div class="top">
-        <div id="section"></div>
+      <div class="statusbar top">
+        <span id="section" class="green"></span>
         <div id="progress"><div id="progressFill"></div><div id="marker"></div></div>
-        <div class="stats"><span id="time">0.0s</span><span id="speed">0 km/h</span></div>
+        <span id="time" class="aqua">0.0s</span><span id="speed" class="aqua">0 km/h</span>
       </div>
-      <div id="cargoList"></div>
-      <div id="gearBox"><div id="gear">1</div><div id="rpm"><div id="rpmFill"></div></div><small>E sube · Q baja</small></div>
-      <div id="warn" hidden>¡Volvé al camino!</div>
+      <section class="panel hudpanel" id="cargoPanel"><h2 class="ptitle">carga</h2><div id="cargoList"></div></section>
+      <section class="panel hudpanel" id="gearBox"><h2 class="ptitle">marcha</h2><div id="gear">1</div><div id="rpm"><div id="rpmFill"></div></div></section>
+      <div id="warn" hidden>▲ volvé al camino</div>
       <div id="toasts"></div>
     </div>
 
-    <div id="end" class="panel" hidden>
-      <h1 id="endTitle"></h1>
-      <p id="endReason" class="sub"></p>
+    <section id="end" class="panel" hidden>
+      <h2 class="ptitle" id="endTitle"></h2>
+      <p id="endReason"></p>
       <table id="scoreTable"></table>
-      <p id="best"></p>
+      <p id="best" class="dim"></p>
       <div class="buttons">
-        <button id="again" class="big">Otra run (R)</button>
-        <button id="back">Cambiar carga</button>
+        <button id="again" class="btn primary">↻ otra run <span class="k">[r]</span></button>
+        <button id="back" class="btn">⎇ cambiar carga <span class="k">[c]</span></button>
       </div>
-    </div>
+    </section>
 
-    <div id="loading">Cargando físicas…</div>
+    <footer class="statusbar bottom">
+      <span><span class="key">w/↑</span> acelerar</span><span><span class="key">s/↓</span> frenar/atrás</span><span><span class="key">a d</span> doblar</span>
+      <span><span class="key">e/q</span> marcha</span><span><span class="key">espacio</span> freno</span><span><span class="key">r</span> reiniciar</span><span><span class="key">m</span> sonido</span>
+    </footer>
+
+    <div id="loading">cargando físicas<span class="blink">█</span></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

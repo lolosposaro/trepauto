@@ -1,5 +1,7 @@
 # Trepauto
 
+Play: https://lolosposaro.github.io/trepauto/
+
 Browser 3D game: load the bed of a small 4x4 with stuff, strap some of it down, and drive up the hill without losing anything. Leaving the road or flipping ends the run.
 
 Three.js + Rapier (WASM physics) + Vite.
