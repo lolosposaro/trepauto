@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildTrack, buildTerrain, buildRoad, roadOffset, pointAt, ROAD_LIFT, SECTIONS, rng } from './track.js';
-import { createSim, CAR, DT, icoPoints } from './sim.js';
+import { createSim, DT, icoPoints } from './sim.js';
 import { ITEMS, MAX_ITEMS, MAX_STRAPS } from './items.js';
 import { buildCar, CAR_COLORS } from './car.js';
 import { createAudio } from './audio.js';
@@ -425,7 +425,7 @@ function cargoMesh(item) {
 }
 
 // ---------- Game state ----------
-const prefs = { chosen: ['bottles', 'cooler', 'box', 'surf'], strapped: ['surf'], color: CAR_COLORS[0].hex, ...JSON.parse(localStorage.getItem('trepauto-prefs') ?? localStorage.getItem('ca-prefs') ?? '{}') };
+const prefs = { vehicle: 'samurai', chosen: ['bottles', 'cooler', 'box', 'surf'], strapped: ['surf'], color: CAR_COLORS[0].hex, ...JSON.parse(localStorage.getItem('trepauto-prefs') ?? localStorage.getItem('ca-prefs') ?? '{}') };
 let gear = 1;
 let audio = null; // created on the first click (browsers block audio until a user gesture)
 let sim = null, carView = null, cargoViews = [], strapLines = [];
@@ -439,8 +439,8 @@ function startRun() {
   if (carView) scene.remove(carView.car);
   cargoViews.forEach((m) => scene.remove(m));
   strapLines.forEach((l) => scene.remove(l));
-  sim = createSim(RAPIER, { chosen: prefs.chosen, strapped: prefs.strapped, track, terrain, road, startIndex });
-  carView = buildCar(prefs.color);
+  sim = createSim(RAPIER, { vehicle: prefs.vehicle, chosen: prefs.chosen, strapped: prefs.strapped, track, terrain, road, startIndex });
+  carView = buildCar(prefs.vehicle, prefs.color);
   gear = 1;
   scene.add(carView.car);
   cargoViews = sim.cargo.map((c) => {
@@ -466,10 +466,13 @@ function startRun() {
 // ---------- Menu ----------
 function renderMenu() {
   $('vehicles').innerHTML = [
-    ['Suzuki Samurai pickup', '4x4 liviana, caja abierta', true],
-    ['Chevrolet pickup', 'Próximamente', false],
-    ['Moto trail', 'Próximamente', false],
-  ].map(([n, d, ok], i) => `<button class="opt ${i === 0 ? 'on' : ''} ${ok ? '' : 'locked'}"><span class="name">${n}</span><span class="mark">${i === 0 ? '✓' : ''}</span><small>${d}</small></button>`).join('');
+    ['samurai', 'Suzuki Samurai pickup', '4x4 liviana, caja abierta'],
+    ['camino', 'Chevrolet El Camino', 'V8 larga y baja, suspensión dura: pica en las piedras'],
+    [null, 'Moto trail', 'Próximamente'],
+  ].map(([id, n, d]) => {
+    const on = id === prefs.vehicle;
+    return `<button class="opt ${on ? 'on' : ''} ${id ? '' : 'locked'}" ${id ? `data-vehicle="${id}"` : ''}><span class="name">${n}</span><span class="mark">${on ? '✓' : ''}</span><small>${d}</small></button>`;
+  }).join('');
   $('colors').innerHTML = CAR_COLORS.map((c) => `<button class="swatch ${c.hex === prefs.color ? 'on' : ''}" data-color="${c.hex}" title="${c.name}" style="background:#${c.hex.toString(16).padStart(6, '0')}"></button>`).join('');
   $('tracks').innerHTML = `<button class="opt on"><span class="name">El Cerro</span><span class="mark">✓</span><small>1,5 km · asfalto → barro → rocas</small></button><button class="opt locked"><span class="name">Más pistas</span><span></span><small>Próximamente</small></button>`;
   $('items').innerHTML = ITEMS.map((it) => {
@@ -481,6 +484,13 @@ function renderMenu() {
   $('start').disabled = prefs.chosen.length === 0;
   localStorage.setItem('trepauto-prefs', JSON.stringify(prefs));
 }
+$('vehicles').addEventListener('click', (e) => {
+  const id = e.target.closest('[data-vehicle]')?.dataset.vehicle;
+  if (!id || id === prefs.vehicle) return;
+  prefs.vehicle = id;
+  renderMenu();
+  startRun(); // swap the parked car in the menu
+});
 $('colors').addEventListener('click', (e) => {
   const hex = +e.target.dataset.color;
   if (!hex && hex !== 0) return;
@@ -658,7 +668,7 @@ const snap = () => ({
     const t = b.translation(), r = b.rotation();
     return [new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(r.x, r.y, r.z, r.w)];
   }),
-  wheels: CAR.wheels.map((_, i) => [sim.vehicle.wheelSuspensionLength(i) ?? CAR.restLength, sim.vehicle.wheelRotation(i) ?? 0, sim.vehicle.wheelSteering(i) ?? 0]),
+  wheels: sim.car.wheels.map((_, i) => [sim.vehicle.wheelSuspensionLength(i) ?? sim.car.restLength, sim.vehicle.wheelRotation(i) ?? 0, sim.vehicle.wheelSteering(i) ?? 0]),
 });
 let prev = null, curr = null;
 const lerpN = (a, b, t) => a + (b - a) * t;
@@ -681,8 +691,8 @@ function frame(now) {
   carView.car.position.lerpVectors(pp, cp, alpha);
   carView.car.quaternion.slerpQuaternions(pq, cq, alpha);
   carView.wheels.forEach((w, i) => {
-    const cw = CAR.wheels[i], a = prev.wheels[i], b = curr.wheels[i];
-    w.position.set(cw.x, CAR.connectY - lerpN(a[0], b[0], alpha), cw.z);
+    const cw = sim.car.wheels[i], a = prev.wheels[i], b = curr.wheels[i];
+    w.position.set(cw.x, sim.car.connectY - lerpN(a[0], b[0], alpha), cw.z);
     w.rotation.y = lerpN(a[2], b[2], alpha);
     w.userData.spin.rotation.z = -lerpN(a[1], b[1], alpha);
   });
@@ -706,7 +716,7 @@ function frame(now) {
   audio?.update(sim.state, Math.max(0, inp.throttle), dt, mode === 'play');
   if (audio) {
     let touching = 0, slam = 0;
-    CAR.wheels.forEach((_, i) => {
+    sim.car.wheels.forEach((_, i) => {
       if (sim.vehicle.wheelIsInContact(i)) touching++;
       slam = Math.max(slam, (prev.wheels[i][0] - curr.wheels[i][0]) / DT); // suspension compressing fast
     });

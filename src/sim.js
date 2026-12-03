@@ -9,10 +9,15 @@ const GROUP_CAR = g(0x2);
 const GROUP_CARGO = g(0x4);
 const RAY_GROUPS = g(0xffff, 0x1); // wheel rays only see terrain and rocks
 
-// Suzuki Samurai-style pickup. Local frame: +x forward, +y up, z = axle. Bed is the rear 1.28 m, floor at y=0.
+// Vehicles. Local frame: +x forward, +y up, z = axle, bed floor at y=0.
+// parts = chassis colliders [hx, hy, hz, x, y, z, density] in meters; bed = cargo area used by the auto-pack.
+
+// Suzuki Samurai-style pickup. Bed is the rear 1.28 m.
 // The body is modelled at Samurai proportions and then scaled: shorter and wider = boxier.
 const SX = 0.92, SZ = 1.16;
+const scaled = ([hx, hy, hz, x, y, z, d]) => [hx * SX, hy, hz * SZ, x * SX, y, z * SZ, d];
 export const CAR = {
+  id: 'samurai',
   scale: { x: SX, z: SZ },
   floorTop: 0,
   bed: { x0: -1.7 * SX, x1: -0.45 * SX, z: 0.66 * SZ },
@@ -28,7 +33,53 @@ export const CAR = {
   steer: { max: 0.48, rate: 2.2 }, // slow, lazy steering (understeer)
   connectY: -0.12,
   wheelCenterY: -0.5, // visual only: wheel arch height (wheels hang lower: lifted look)
+  power: 1,
+  parts: [
+    [1.72, 0.11, 0.72, 0, -0.11, 0, 800], // chassis tub, floor top at y=0 (most of the mass, kept low)
+    [0.64, 0.2, 0.72, 1.08, 0.2, 0, 20], // hood
+    [0.03, 0.31, 0.7, -0.42, 0.31, 0, 20], // bulkhead behind the seats
+    [0.04, 0.4, 0.04, -0.4, 0.78, 0.62, 5], // roll bar posts
+    [0.04, 0.4, 0.04, -0.4, 0.78, -0.62, 5],
+    [0.625, 0.21, 0.03, -1.075, 0.21, 0.71, 10], // bed walls
+    [0.625, 0.21, 0.03, -1.075, 0.21, -0.71, 10],
+    [0.05, 0.15, 0.7, -1.76, 0.15, 0, 10], // low tailgate (top 0.30, matches the model)
+  ].map(scaled),
+  // Bed interior: front = bulkhead back face, rear = tailgate inner face. Long things ride on the bulkhead, between the roll bar posts.
+  bed: { front: (-0.42 - 0.03) * SX, rear: (-1.76 + 0.05) * SX, lane: 0.38 * SZ, longX: -1.05 * SX, longTop: 0.66 },
+  keep: { x0: -3, x1: 2.4, z: 1.4 }, // cargo counts as lost outside this box (chassis space)
 };
+
+// Chevrolet El Camino-style coupe utility, late 70s / early 80s: long, low, heavy, V8, stiff springs.
+// Under-damped stiff suspension on purpose: it bounces ("pica") off every rock instead of soaking it up.
+export const CAMINO = {
+  id: 'camino',
+  scale: { x: 1, z: 1 },
+  floorTop: 0,
+  wheels: [
+    { x: 1.42, z: 0.74, front: true },
+    { x: 1.42, z: -0.74, front: true },
+    { x: -1.22, z: 0.74, front: false },
+    { x: -1.22, z: -0.74, front: false },
+  ],
+  wheelRadius: 0.34,
+  restLength: 0.36, // sits low: less ground clearance than the Samurai
+  susp: { stiffness: 34, compression: 0.55, relaxation: 0.45, travel: 0.22 },
+  steer: { max: 0.42, rate: 2.0 }, // long wheelbase: turns wider
+  connectY: -0.1,
+  wheelCenterY: -0.4,
+  power: 1.3, // V8: more pull, but it also weighs more
+  parts: [
+    [2.15, 0.11, 0.8, 0, -0.11, 0, 700], // frame + floor
+    [0.75, 0.22, 0.8, 1.4, 0.22, 0, 60], // long hood / engine
+    [0.62, 0.47, 0.78, 0.03, 0.47, 0, 12], // cab
+    [0.76, 0.24, 0.03, -1.37, 0.24, 0.77, 10], // bed walls (shallow)
+    [0.76, 0.24, 0.03, -1.37, 0.24, -0.77, 10],
+    [0.05, 0.22, 0.77, -2.11, 0.22, 0, 10], // tailgate
+  ],
+  bed: { front: -0.62, rear: -2.06, lane: 0.4, longX: -1.62, longTop: 0.5 },
+  keep: { x0: -3.4, x1: 2.6, z: 1.5 },
+};
+export const VEHICLES = { samurai: CAR, camino: CAMINO };
 
 // Gearbox: 1st is slow and strong with a soft throttle, 2nd is fast but weak at low speed (lugs on climbs),
 // 3rd is for flat fast stretches only: below `lug` it has almost no pull, so it dies on any real climb.
@@ -51,35 +102,31 @@ export function icoPoints(size, seed) {
   return out;
 }
 
-// Bed interior in chassis space (front = bulkhead back face, rear = tailgate inner face).
-const BED_FRONT = (-0.42 - 0.03) * SX;
-const BED_REAR = (-1.76 + 0.05) * SX;
 const Q90 = { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }; // compact items lie across the bed (it is wider than long)
 
 // Auto-pack chosen items into the bed: heavy compact things on the floor, long things on top.
-function packCargo(chosen) {
+function packCargo(chosen, { floorTop, bed }) {
   const items = chosen.map((id) => ITEMS.find((i) => i.id === id)).filter(Boolean);
   const long = items.filter((i) => i.size[0] > 1.2);
   const compact = items.filter((i) => i.size[0] <= 1.2).sort((a, b) => b.mass - a.mass);
   const gap = 0.03;
-  const lanes = [-0.38 * SZ, 0.38 * SZ];
+  const lanes = [-bed.lane, bed.lane];
   const placed = [];
   const layerTop = new Map(); // slot index -> current top y
   compact.forEach((item, k) => {
     const s = k % 4;
     const depth = item.size[2]; // along x once rotated 90 degrees
-    const x = s < 2 ? BED_FRONT - gap - depth / 2 : BED_REAR + gap + depth / 2;
-    const base = layerTop.get(s) ?? CAR.floorTop;
+    const x = s < 2 ? bed.front - gap - depth / 2 : bed.rear + gap + depth / 2;
+    const base = layerTop.get(s) ?? floorTop;
     const y = base + item.size[1] / 2 + gap;
     layerTop.set(s, y + item.size[1] / 2);
     placed.push({ item, local: { x, y, z: lanes[s % 2] }, turn: true });
   });
-  let top = Math.max(CAR.floorTop, ...layerTop.values());
-  top = Math.max(top, 0.66); // long things ride on top of the bulkhead, between the roll bar posts
+  let top = Math.max(floorTop, bed.longTop, ...layerTop.values());
   long.forEach((item) => {
     const y = top + item.size[1] / 2 + 0.05;
     top = y + item.size[1] / 2;
-    placed.push({ item, local: { x: -1.05 * SX, y, z: 0 }, turn: false });
+    placed.push({ item, local: { x: bed.longX, y, z: 0 }, turn: false });
   });
   return placed;
 }
@@ -98,7 +145,8 @@ const rotate = (q, v) => {
 };
 const conj = (q) => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 
-export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTrack(), terrain = buildTerrain(track), road = buildRoad(track), startIndex = 4 } = {}) {
+export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTrack(), terrain = buildTerrain(track), road = buildRoad(track), startIndex = 4, vehicle: vehicleId = 'samurai' } = {}) {
+  const car = VEHICLES[vehicleId] ?? CAR;
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = DT;
   world.numSolverIterations = 8;
@@ -124,31 +172,23 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
   const chassis = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(start.x, start.y + 1.3, start.z).setRotation(rot).setCanSleep(false).setAngularDamping(0.12),
   );
-  const part = (hx, hy, hz, x, y, z, density) =>
-    world.createCollider(RAPIER.ColliderDesc.cuboid(hx * SX, hy, hz * SZ).setTranslation(x * SX, y, z * SZ).setDensity(density).setFriction(0.3).setCollisionGroups(GROUP_CAR), chassis);
-  part(1.72, 0.11, 0.72, 0, -0.11, 0, 800); // chassis tub, floor top at y=0 (most of the mass, kept low)
-  part(0.64, 0.2, 0.72, 1.08, 0.2, 0, 20); // hood
-  part(0.03, 0.31, 0.7, -0.42, 0.31, 0, 20); // bulkhead behind the seats
-  part(0.04, 0.4, 0.04, -0.4, 0.78, 0.62, 5); // roll bar posts
-  part(0.04, 0.4, 0.04, -0.4, 0.78, -0.62, 5);
-  part(0.625, 0.21, 0.03, -1.075, 0.21, 0.71, 10); // bed walls (unscaled units, like everything passed to part)
-  part(0.625, 0.21, 0.03, -1.075, 0.21, -0.71, 10);
-  part(0.05, 0.15, 0.7, -1.76, 0.15, 0, 10); // low tailgate (top 0.30, matches the model)
+  for (const [hx, hy, hz, x, y, z, density] of car.parts)
+    world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setDensity(density).setFriction(0.3).setCollisionGroups(GROUP_CAR), chassis);
 
   const vehicle = world.createVehicleController(chassis);
-  CAR.wheels.forEach((w, i) => {
-    vehicle.addWheel({ x: w.x, y: CAR.connectY, z: w.z }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, CAR.restLength, CAR.wheelRadius);
-    vehicle.setWheelSuspensionStiffness(i, CAR.susp.stiffness);
-    vehicle.setWheelSuspensionCompression(i, CAR.susp.compression);
-    vehicle.setWheelSuspensionRelaxation(i, CAR.susp.relaxation);
-    vehicle.setWheelMaxSuspensionTravel(i, CAR.susp.travel);
+  car.wheels.forEach((w, i) => {
+    vehicle.addWheel({ x: w.x, y: car.connectY, z: w.z }, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, car.restLength, car.wheelRadius);
+    vehicle.setWheelSuspensionStiffness(i, car.susp.stiffness);
+    vehicle.setWheelSuspensionCompression(i, car.susp.compression);
+    vehicle.setWheelSuspensionRelaxation(i, car.susp.relaxation);
+    vehicle.setWheelMaxSuspensionTravel(i, car.susp.travel);
     vehicle.setWheelMaxSuspensionForce(i, 40000);
     vehicle.setWheelSideFrictionStiffness(i, w.front ? 0.75 : 1.0); // front washes out first
   });
 
   // Cargo
   const strapSet = new Set(strapped);
-  const cargo = packCargo(chosen).map(({ item, local, turn }) => {
+  const cargo = packCargo(chosen, car).map(({ item, local, turn }) => {
     const w = rotate(rot, local);
     const body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
@@ -207,8 +247,8 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
     // Controls
     const speed = vehicle.currentVehicleSpeed();
     s.speed = speed;
-    const steerTarget = (driving ? input.steer : 0) * (CAR.steer.max - Math.min(0.22, Math.abs(speed) * 0.018));
-    s.steer += (steerTarget - s.steer) * Math.min(1, DT * CAR.steer.rate);
+    const steerTarget = (driving ? input.steer : 0) * (car.steer.max - Math.min(0.22, Math.abs(speed) * 0.018));
+    s.steer += (steerTarget - s.steer) * Math.min(1, DT * car.steer.rate);
     const grip = here.section.grip;
     let engine = 0, brake = 0;
     if (driving) {
@@ -222,7 +262,7 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
       s.lugging = t > 0 && !!gear.lug && fwd < gear.lug;
       if (s.lugging) curve *= gear.lugMin + (1 - gear.lugMin) * (fwd / gear.lug);
       s.rpm = Math.min(1.1, 0.12 + fwd / gear.maxSpeed);
-      if (t > 0) engine = gear.force * s.throttle * curve;
+      if (t > 0) engine = gear.force * car.power * s.throttle * curve;
       else if (t < 0) {
         if (speed > 0.6) brake = 25;
         else engine = speed > -5 ? 600 * t : 0;
@@ -230,7 +270,7 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
       if (input.brake) brake = 40;
     } else brake = 40;
     for (let i = 0; i < 4; i++) {
-      const w = CAR.wheels[i];
+      const w = car.wheels[i];
       vehicle.setWheelSteering(i, w.front ? s.steer : 0);
       vehicle.setWheelEngineForce(i, engine); // 4x4
       vehicle.setWheelBrake(i, brake);
@@ -255,7 +295,7 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
           c.broke = true;
         }
       }
-      if (local.y < -0.35 || Math.abs(local.z) > 1.4 || local.x < -3 || local.x > 2.4 || local.y > 3) c.lost = true;
+      if (local.y < -0.35 || Math.abs(local.z) > car.keep.z || local.x < car.keep.x0 || local.x > car.keep.x1 || local.y > 3) c.lost = true;
     }
 
     world.step();
@@ -281,5 +321,5 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
     return { cargoPts: Math.round(cargoPts), timeBonus, lostPenalty, total: Math.max(0, Math.round(cargoPts) + timeBonus - lostPenalty), kept: kept.length };
   }
 
-  return { world, chassis, vehicle, cargo, track, terrain, rocks, state, step, score, free: () => world.free() };
+  return { car, world, chassis, vehicle, cargo, track, terrain, rocks, state, step, score, free: () => world.free() };
 }
