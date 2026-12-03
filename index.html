@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trepauto</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="menu" class="panel">
+      <h1>Trepauto</h1>
+      <p class="sub">Llegá a la cima sin perder nada de la caja.</p>
+      <div class="row">
+        <section>
+          <h2>Vehículo</h2>
+          <div class="choices" id="vehicles"></div>
+          <h2>Color</h2>
+          <div id="colors"></div>
+          <h2>Pista</h2>
+          <div class="choices" id="tracks"></div>
+        </section>
+        <section class="grow">
+          <h2>Carga <span id="loadInfo"></span></h2>
+          <div id="items"></div>
+          <p class="hint">Click para cargar (máx. 6). 🪢 para atarlo con un pulpo (máx. 3). Lo que va suelto vale ×1.5.</p>
+        </section>
+      </div>
+      <button id="start" class="big">¡Arrancar!</button>
+      <p class="keys">W/↑ acelerar · S/↓ frenar/atrás · A D/← → dobla · E/Q marcha (1ª suave, 2ª rápida) · Espacio freno de mano · R reiniciar · M sonido</p>
+    </div>
+
+    <div id="hud" hidden>
+      <div class="top">
+        <div id="section"></div>
+        <div id="progress"><div id="progressFill"></div><div id="marker"></div></div>
+        <div class="stats"><span id="time">0.0s</span><span id="speed">0 km/h</span></div>
+      </div>
+      <div id="cargoList"></div>
+      <div id="gearBox"><div id="gear">1</div><div id="rpm"><div id="rpmFill"></div></div><small>E sube · Q baja</small></div>
+      <div id="warn" hidden>¡Volvé al camino!</div>
+      <div id="toasts"></div>
+    </div>
+
+    <div id="end" class="panel" hidden>
+      <h1 id="endTitle"></h1>
+      <p id="endReason" class="sub"></p>
+      <table id="scoreTable"></table>
+      <p id="best"></p>
+      <div class="buttons">
+        <button id="again" class="big">Otra run (R)</button>
+        <button id="back">Cambiar carga</button>
+      </div>
+    </div>
+
+    <div id="loading">Cargando físicas…</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
