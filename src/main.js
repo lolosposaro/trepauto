@@ -467,15 +467,15 @@ function renderMenu() {
     ['Suzuki Samurai pickup', '4x4 liviana, caja abierta', true],
     ['Chevrolet pickup', 'Próximamente', false],
     ['Moto trail', 'Próximamente', false],
-  ].map(([n, d, ok], i) => `<button class="choice ${i === 0 ? 'on' : ''} ${ok ? '' : 'locked'}">${n}<small>${d}</small></button>`).join('');
+  ].map(([n, d, ok], i) => `<button class="opt ${i === 0 ? 'on' : ''} ${ok ? '' : 'locked'}"><span class="name">${n}</span><span class="mark">${i === 0 ? '✓' : ''}</span><small>${d}</small></button>`).join('');
   $('colors').innerHTML = CAR_COLORS.map((c) => `<button class="swatch ${c.hex === prefs.color ? 'on' : ''}" data-color="${c.hex}" title="${c.name}" style="background:#${c.hex.toString(16).padStart(6, '0')}"></button>`).join('');
-  $('tracks').innerHTML = `<button class="choice on">El Cerro<small>1,5 km · asfalto → barro → rocas</small></button><button class="choice locked">Más pistas<small>Próximamente</small></button>`;
+  $('tracks').innerHTML = `<button class="opt on"><span class="name">El Cerro</span><span class="mark">✓</span><small>1,5 km · asfalto → barro → rocas</small></button><button class="opt locked"><span class="name">Más pistas</span><span></span><small>Próximamente</small></button>`;
   $('items').innerHTML = ITEMS.map((it) => {
     const on = prefs.chosen.includes(it.id), st = prefs.strapped.includes(it.id);
-    return `<div class="item ${on ? 'on' : ''}" data-id="${it.id}"><span class="em">${it.emoji}</span><span class="pts">${it.points}</span><div>${it.name}</div><small>${it.mass} kg · ${it.tip}</small>${on ? `<button class="strap ${st ? 'on' : ''}" data-strap="${it.id}" title="Atar con pulpo">🪢</button>` : ''}</div>`;
+    return `<div class="opt item ${on ? 'on' : ''}" data-id="${it.id}"><span class="name">${it.emoji} ${it.name}</span><span class="meta">${on ? `<button class="strap ${st ? 'on' : ''}" data-strap="${it.id}" title="Atar con pulpo">${st ? '◆ atado' : '◇ atar'}</button> ` : ''}${it.points} pts</span><small>${it.mass} kg · ${it.tip}</small></div>`;
   }).join('');
   const total = prefs.chosen.reduce((a, id) => a + ITEMS.find((i) => i.id === id).points, 0);
-  $('loadInfo').textContent = `· ${prefs.chosen.length}/${MAX_ITEMS} ítems · ${prefs.strapped.length}/${MAX_STRAPS} pulpos · ${total} pts base`;
+  $('loadInfo').textContent = `${prefs.chosen.length}/${MAX_ITEMS} ítems · ${prefs.strapped.length}/${MAX_STRAPS} pulpos · ${total} pts base`;
   $('start').disabled = prefs.chosen.length === 0;
   localStorage.setItem('trepauto-prefs', JSON.stringify(prefs));
 }
@@ -531,12 +531,12 @@ $('progressFill').style.background = `linear-gradient(90deg, ${SECTIONS.map((s, 
   return `${c} ${(i ? SECTIONS[i - 1].until : 0) * 100}%, ${c} ${Math.min(1, s.until) * 100}%`;
 }).join(',')})`;
 function renderCargoList() {
-  $('cargoList').innerHTML = sim.cargo.map((c) => `<div class="${c.lost ? 'lost' : ''}">${c.item.emoji} ${c.item.name} ${c.lost ? '💔' : c.joint ? '🪢' : ''}</div>`).join('');
+  $('cargoList').innerHTML = sim.cargo.map((c) => `<div class="${c.lost ? 'lost' : ''}">${c.lost ? '<span class="red">✗</span>' : c.joint ? '<span class="aqua">◆</span>' : '<span class="dim">·</span>'} ${c.item.emoji} ${c.item.name}</div>`).join('');
 }
 let lostSeen = new Set(), brokeSeen = new Set();
-function toast(msg) {
+function toast(msg, cls = '') {
   const t = document.createElement('div');
-  t.className = 'toast';
+  t.className = `toast ${cls}`;
   t.textContent = msg;
   $('toasts').append(t);
   setTimeout(() => t.remove(), 3000);
@@ -545,7 +545,8 @@ function toast(msg) {
 function endRun() {
   const s = sim.score();
   const won = sim.state.phase === 'won';
-  $('endTitle').textContent = won ? '¡Llegaste a la cima! 🏁' : 'Run perdida';
+  $('endTitle').textContent =  won ? ' ✓ llegaste a la cima ' : ' ✗ run perdida ';
+  $('end').classList.toggle('won', won);
   $('endReason').textContent = won ? `${s.kept}/${sim.cargo.length} ítems a salvo en ${sim.state.time.toFixed(1)} s` : `${sim.state.reason} · ${(sim.state.progress * 100).toFixed(0)}% del recorrido`;
   const total = won ? s.total : 0;
   $('scoreTable').innerHTML = won
@@ -553,14 +554,16 @@ function endRun() {
     : `<tr class="total"><td>Total</td><td>0</td></tr>`;
   const best = Math.max(total, +(localStorage.getItem('trepauto-best') ?? localStorage.getItem('ca-best')) || 0); // ca-*: keys from the old name
   localStorage.setItem('trepauto-best', best);
-  $('best').textContent = `Récord: ${best}`;
+  $('best').textContent = `récord: ${best}`;
   show('end');
 }
 
 // ---------- Input ----------
 addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (e.code === 'KeyM' && audio) toast(audio.toggleMute() ? 'Sonido apagado (M)' : 'Sonido prendido (M)');
+  if (e.code === 'KeyM' && audio) toast(audio.toggleMute() ? 'sonido apagado [m]' : 'sonido prendido [m]');
+  if (e.code === 'Enter' && mode === 'menu' && !$('start').disabled) $('start').click();
+  if (e.code === 'KeyC' && mode === 'end') $('back').click();
   if (e.code === 'KeyR' && mode !== 'menu') {
     startRun();
     show('play');
@@ -688,10 +691,11 @@ function frame(now) {
     $('gear').textContent = st.speed < -0.3 ? 'R' : st.gear;
     $('rpmFill').style.width = `${Math.min(100, st.rpm * 90)}%`;
     $('rpmFill').classList.toggle('red', st.rpm > 1);
+    $('rpmFill').classList.toggle('hot', st.rpm > 0.8);
     let changed = false;
     sim.cargo.forEach((c) => {
-      if (c.lost && !lostSeen.has(c)) (lostSeen.add(c), toast(`Se cayó: ${c.item.emoji} ${c.item.name}`), audio?.thud(1), (changed = true));
-      if (c.broke && !brokeSeen.has(c)) (brokeSeen.add(c), toast(`¡Se cortó el pulpo! ${c.item.emoji}`), audio?.thud(0.7), (changed = true));
+      if (c.lost && !lostSeen.has(c)) (lostSeen.add(c), toast(`✗ se cayó: ${c.item.emoji} ${c.item.name}`), audio?.thud(1), (changed = true));
+      if (c.broke && !brokeSeen.has(c)) (brokeSeen.add(c), toast(`▲ se cortó el pulpo: ${c.item.emoji} ${c.item.name}`, 'yellow'), audio?.thud(0.7), (changed = true));
     });
     if (changed) renderCargoList();
     if (st.phase === 'won' || st.phase === 'lost') endRun();
