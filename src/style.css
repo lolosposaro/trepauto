@@ -81,6 +81,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #rpmFill { height: 100%; width: 0; background: var(--green); transition: width 0.08s; }
 #rpmFill.hot { background: var(--yellow); }
 #rpmFill.red { background: var(--red); }
+#gear.lug { color: var(--red); animation: blink 0.5s steps(1) infinite; } /* 3rd gear dying on a climb */
 #warn { position: absolute; top: 28%; width: 100%; text-align: center; font-size: 1.8rem; font-weight: 700; color: var(--yellow); animation: blink 0.5s step-end infinite; }
 #toasts { position: absolute; right: 12px; bottom: 40px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .toast { background: var(--hud); border-left: 3px solid var(--orange); padding: 4px 10px; animation: fade 3s forwards; }

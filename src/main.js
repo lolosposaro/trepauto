@@ -171,7 +171,7 @@ const patch = (x, z) => Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * 0.5 + Mat
     const edge = vs.some((v) => v % cols === 0 || v % cols === cols - 1 || v % cols === 1 || v % cols === cols - 2);
     const kind = Math.max(...vs.map((v) => kinds[v]));
     c.copy(edge ? shoulder : bySection[sec]);
-    if (sec === 'trail') c.offsetHSL(0, -0.05, (r() - 0.5) * 0.12); // gravel: speckled
+    if (sec === 'trail' || sec === 'wall') c.offsetHSL(0, -0.05, (r() - 0.5) * 0.12); // gravel: speckled
     else c.offsetHSL(0, 0, (r() - 0.5) * 0.04);
     if (kind === 1) c.lerp(rutDark, sec === 'mud' ? 0.65 : 0.55);
     if (kind === 2) c.lerp(sec === 'mud' ? wet : holeDark, 0.75); // mud potholes hold water
@@ -192,7 +192,8 @@ const patch = (x, z) => Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * 0.5 + Mat
   const ranges = SECTIONS.reduce((acc, sec, k) => ({ ...acc, [sec.id]: [(k ? SECTIONS[k - 1].until : 0) * track.length, Math.min(1, sec.until) * track.length] }), {});
   let n = 0;
   for (let i = 0; i < N; i++) {
-    const [s0, s1] = rp() < 0.88 ? ranges.trail : ranges.mud;
+    const pick = rp();
+    const [s0, s1] = pick < 0.8 ? ranges.trail : pick < 0.88 ? ranges.mud : ranges.wall; // the final wall is loose gravel too
     const sArc = s0 + rp() * (s1 - s0);
     const p = pointAt(track, sArc);
     const hw = p.section.halfWidth;
@@ -456,6 +457,7 @@ function startRun() {
   });
   lostSeen = new Set();
   brokeSeen = new Set();
+  lugTime = 0;
   camState.init = false;
   prev = curr = null;
   renderCargoList();
@@ -533,7 +535,7 @@ $('progressFill').style.background = `linear-gradient(90deg, ${SECTIONS.map((s, 
 function renderCargoList() {
   $('cargoList').innerHTML = sim.cargo.map((c) => `<div class="${c.lost ? 'lost' : ''}">${c.lost ? '<span class="red">✗</span>' : c.joint ? '<span class="aqua">◆</span>' : '<span class="dim">·</span>'} ${c.item.emoji} ${c.item.name}</div>`).join('');
 }
-let lostSeen = new Set(), brokeSeen = new Set();
+let lostSeen = new Set(), brokeSeen = new Set(), lugTime = 0;
 function toast(msg, cls = '') {
   const t = document.createElement('div');
   t.className = `toast ${cls}`;
@@ -569,8 +571,9 @@ addEventListener('keydown', (e) => {
     show('play');
   }
   if (mode === 'play') {
-    if (['KeyE', 'ShiftLeft', 'ShiftRight', 'Digit2'].includes(e.code)) gear = e.code === 'Digit2' ? 2 : Math.min(2, gear + 1);
-    if (['KeyQ', 'ControlLeft', 'Digit1'].includes(e.code)) gear = e.code === 'Digit1' ? 1 : Math.max(1, gear - 1);
+    if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) gear = +e.code.slice(5);
+    if (['KeyE', 'ShiftLeft', 'ShiftRight'].includes(e.code)) gear = Math.min(3, gear + 1);
+    if (['KeyQ', 'ControlLeft'].includes(e.code)) gear = Math.max(1, gear - 1);
   }
   if (['ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
 });
@@ -614,6 +617,35 @@ function updateCamera(dt) {
   camera.lookAt(camState.look);
   sun.position.copy(carPos).addScaledVector(SUN_DIR, 150);
   sun.target.position.copy(carPos);
+}
+
+// ---------- Frame rate: keep 60 fps ----------
+// If the last 1.5 s averaged under ~57 fps, drop one quality step (never back up: no flicker between levels).
+const QUALITY = [
+  () => (gtao.enabled = false), // ambient occlusion is the most expensive pass
+  () => (setShadow(2048), renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25))),
+  () => (setShadow(1024), renderer.setPixelRatio(1)),
+  () => renderer.setPixelRatio(0.8),
+];
+function setShadow(n) {
+  sun.shadow.mapSize.set(n, n);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+}
+const fps = { level: lowGfx ? 3 : 0, sum: 0, frames: 0, shown: 0, warm: 60 }; // ?low already skips AO, big shadows and hi-dpi
+function trackFps(dt) {
+  if (fps.warm > 0) return fps.warm--; // ignore frames right after loading or a quality change
+  fps.sum += dt;
+  fps.frames++;
+  if (fps.sum < 1.5) return;
+  fps.shown = Math.round(fps.frames / fps.sum);
+  $('fps').textContent = `${fps.shown} fps`;
+  if (fps.shown < 57 && fps.level < QUALITY.length && !document.hidden) {
+    QUALITY[fps.level++]();
+    resize();
+    fps.warm = 30;
+  }
+  fps.sum = fps.frames = 0;
 }
 
 // ---------- Loop ----------
@@ -670,6 +702,7 @@ function frame(now) {
     }
   });
   updateCamera(dt);
+  trackFps(dt);
   audio?.update(sim.state, Math.max(0, inp.throttle), dt, mode === 'play');
   if (audio) {
     let touching = 0, slam = 0;
@@ -689,6 +722,9 @@ function frame(now) {
     $('marker').style.left = `calc(${st.progress * 100}% - 3px)`;
     $('warn').hidden = st.offRoad <= 0;
     $('gear').textContent = st.speed < -0.3 ? 'R' : st.gear;
+    $('gear').classList.toggle('lug', st.lugging && st.gear === 3);
+    lugTime = st.lugging && st.gear === 3 ? lugTime + dt : 0;
+    if (lugTime > 1.5) (toast('▲ en 3ra no sube: bajá a 2da o 1ra', 'yellow'), (lugTime = -6)); // then stay quiet for a while
     $('rpmFill').style.width = `${Math.min(100, st.rpm * 90)}%`;
     $('rpmFill').classList.toggle('red', st.rpm > 1);
     $('rpmFill').classList.toggle('hot', st.rpm > 0.8);

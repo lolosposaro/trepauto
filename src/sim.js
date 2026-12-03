@@ -30,10 +30,12 @@ export const CAR = {
   wheelCenterY: -0.5, // visual only: wheel arch height (wheels hang lower: lifted look)
 };
 
-// Gearbox: 1st is slow and strong with a soft throttle, 2nd is fast but weak at low speed (lugs on climbs).
+// Gearbox: 1st is slow and strong with a soft throttle, 2nd is fast but weak at low speed (lugs on climbs),
+// 3rd is for flat fast stretches only: below `lug` it has almost no pull, so it dies on any real climb.
 export const GEARS = {
   1: { label: '1', maxSpeed: 6.5, force: 1150, ramp: 1.6 },
-  2: { label: '2', maxSpeed: 17, force: 650, ramp: 3.5, lug: 4 },
+  2: { label: '2', maxSpeed: 17, force: 650, ramp: 3.5, lug: 4, lugMin: 0.35 },
+  3: { label: '3', maxSpeed: 26, force: 420, ramp: 4, lug: 10, lugMin: 0.12 },
 };
 
 export function icoPoints(size, seed) {
@@ -185,6 +187,7 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
     progress: 0,
     section: start.section,
     speed: 0,
+    lugging: false, // throttle down but the gear is too tall for the speed
   };
 
   function step(input = { throttle: 0, steer: 0, brake: false }) {
@@ -216,7 +219,8 @@ export function createSim(RAPIER, { chosen = [], strapped = [], track = buildTra
       s.throttle += (Math.max(0, t) - s.throttle) * Math.min(1, DT * gear.ramp);
       const fwd = Math.max(0, speed);
       let curve = Math.max(0, 1 - Math.pow(fwd / gear.maxSpeed, 3));
-      if (gear.lug && fwd < gear.lug) curve *= 0.35 + 0.65 * (fwd / gear.lug);
+      s.lugging = t > 0 && !!gear.lug && fwd < gear.lug;
+      if (s.lugging) curve *= gear.lugMin + (1 - gear.lugMin) * (fwd / gear.lug);
       s.rpm = Math.min(1.1, 0.12 + fwd / gear.maxSpeed);
       if (t > 0) engine = gear.force * s.throttle * curve;
       else if (t < 0) {

@@ -10,8 +10,11 @@ export const SECTIONS = [
   { id: 'trail', name: 'Ripio y huellas', until: 0.64, halfWidth: 2.6, grip: 0.85, color: [0.6, 0.57, 0.52] },
   { id: 'mud', name: 'Barrial', until: 0.78, halfWidth: 3.0, grip: 0.45, color: [0.42, 0.29, 0.18] },
   { id: 'rocks', name: 'Piedras sueltas', until: 0.89, halfWidth: 3.0, grip: 0.8, color: [0.62, 0.55, 0.47] },
-  { id: 'garden', name: 'Rock garden', until: 1.01, halfWidth: 3.4, grip: 0.9, color: [0.55, 0.5, 0.46] },
+  { id: 'garden', name: 'Rock garden', until: 0.94, halfWidth: 3.4, grip: 0.9, color: [0.55, 0.5, 0.46] },
+  { id: 'wall', name: 'Trepada final', until: 0.985, halfWidth: 3.0, grip: 0.72, color: [0.66, 0.6, 0.5] }, // loose gravel, very steep
+  { id: 'summit', name: 'Cima', until: 1.01, halfWidth: 3.4, grip: 1.0, color: [0.55, 0.5, 0.46] },
 ];
+export const WALL_RISE = 12; // m gained inside the 'wall' section, on top of the hill (~18% average, ~27% peak)
 export const sectionAt = (f) => SECTIONS.find((s) => f < s.until) ?? SECTIONS[SECTIONS.length - 1];
 
 const polar = (deg, r) => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
@@ -108,6 +111,10 @@ export function buildTrack() {
       return sum / (b - a + 1);
     });
   }
+  // Final wall: added after the smoothing so it stays steep instead of being averaged out.
+  const wi = SECTIONS.findIndex((s) => s.id === 'wall');
+  const w0 = SECTIONS[wi - 1].until, w1 = SECTIONS[wi].until;
+  y = y.map((v, i) => v + WALL_RISE * smooth01(w0, w1, i / (n - 1)));
   const points = xz.map(([x, z], i) => {
     const f = i / (n - 1);
     const s = sectionAt(f);
@@ -226,11 +233,11 @@ export function buildRocks(track, seed = 7) {
   const rocks = [];
   for (const p of track.points) {
     const id = p.section.id;
-    const chance = id === 'rocks' ? 0.12 : id === 'garden' ? 0.35 : 0;
+    const chance = id === 'rocks' ? 0.12 : id === 'garden' ? 0.35 : id === 'wall' ? 0.2 : 0;
     if (!chance || r() > chance) continue;
     const big = id === 'garden';
     const off = (r() * 2 - 1) * (p.section.halfWidth - 0.6);
-    const size = big ? 0.5 + r() * 0.55 : 0.3 + r() * 0.3;
+    const size = big ? 0.5 + r() * 0.55 : id === 'wall' ? 0.25 + r() * 0.25 : 0.3 + r() * 0.3;
     rocks.push({ x: p.x - p.tz * off, y: p.y - 0.2 + ROAD_LIFT - size * 0.15, z: p.z + p.tx * off, size, seed: r() });
   }
   return rocks;
@@ -284,7 +291,8 @@ export function roadOffset(track, s, u) {
         kind = 2;
       }
     }
-  } else if (id === 'rocks' || id === 'garden') h += 0.03 * Math.sin(s * 1.7 + u * 2.3) * Math.sin(s * 0.6 - u) * inside;
+  } else if (id === 'wall') h += (0.04 * Math.sin(s * 2.1 + u * 1.9) * Math.sin(s * 0.8 - u * 1.3) + 0.012 * Math.sin((s * 2 * Math.PI) / 0.6)) * inside; // loose, bumpy gravel
+  else if (id === 'rocks' || id === 'garden') h += 0.03 * Math.sin(s * 1.7 + u * 2.3) * Math.sin(s * 0.6 - u) * inside;
   return { h, kind };
 }
 

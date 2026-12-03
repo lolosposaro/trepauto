@@ -36,3 +36,25 @@ console.log('end:', sim.state.phase, sim.state.reason, `idx=${maxIdx}`, `time=${
 assert.ok(maxIdx > 0.89 * pts.length, `autopilot stuck: ${sim.state.reason} at ${maxIdx}/${pts.length}`);
 assert.notEqual(sim.state.reason, 'Te saliste del camino');
 console.log('ok');
+
+// Final wall: 1st gear climbs it, 3rd gear dies on it (it lugs below its `lug` speed).
+const wallStart = pts.findIndex((p) => p.section.id === 'wall');
+assert.ok(wallStart > 0, 'track has no final wall');
+function climb(gear) {
+  const s = createSim(RAPIER, { startIndex: wallStart - 10 });
+  for (let i = 0; i < 90; i++) s.step();
+  for (let i = 0; i < 60 * 30 && s.state.phase === 'drive'; i++) {
+    const p = s.chassis.translation(), target = pts[Math.min(pts.length - 1, s.state.pathIndex + 7)], q = s.chassis.rotation();
+    let d = Math.atan2(-(target.z - p.z), target.x - p.x) - Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    s.step({ throttle: 1, steer: Math.max(-1, Math.min(1, d * 2.5)), brake: false, gear });
+  }
+  const out = { phase: s.state.phase, gained: s.state.pathIndex - wallStart };
+  s.free();
+  return out;
+}
+const first = climb(1), third = climb(3);
+console.log('wall: 1st', first, '3rd', third);
+assert.equal(first.phase, 'won', '1st gear should climb the final wall');
+assert.ok(third.phase !== 'won' && third.gained < 30, '3rd gear should not climb the final wall');
+console.log('wall ok');
