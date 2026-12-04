@@ -58,3 +58,26 @@ console.log('wall: 1st', first, '3rd', third);
 assert.equal(first.phase, 'won', '1st gear should climb the final wall');
 assert.ok(third.phase !== 'won' && third.gained < 30, '3rd gear should not climb the final wall');
 console.log('wall ok');
+
+// El Camino: loads the same cargo, rests on its wheels, keeps it in the bed while parked, and bounces more than the Samurai.
+function shake(vehicle) {
+  const s = createSim(RAPIER, { vehicle, chosen: ['bottles', 'cooler', 'box', 'surf'], strapped: ['surf'], startIndex: Math.floor(0.82 * pts.length) });
+  for (let i = 0; i < 90; i++) s.step();
+  const parkedOk = s.state.phase === 'drive' && s.cargo.every((c) => !c.lost);
+  let sum = 0;
+  for (let i = 0; i < 60 * 15 && s.state.phase === 'drive'; i++) {
+    const p = s.chassis.translation(), target = pts[Math.min(pts.length - 1, s.state.pathIndex + 7)], q = s.chassis.rotation();
+    let d = Math.atan2(-(target.z - p.z), target.x - p.x) - Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    s.step({ throttle: s.state.speed < 4 ? 1 : 0, steer: Math.max(-1, Math.min(1, d * 2.5)), brake: false, gear: 1 });
+    const av = s.chassis.angvel();
+    sum += Math.hypot(av.x, av.z);
+  }
+  s.free();
+  return { parkedOk, shake: sum };
+}
+const sam = shake('samurai'), cam = shake('camino');
+console.log('shake samurai', sam.shake.toFixed(0), 'camino', cam.shake.toFixed(0));
+assert.ok(cam.parkedOk, 'El Camino lost cargo while parked');
+assert.ok(cam.shake > sam.shake * 1.2, 'El Camino should bounce more than the Samurai on rocks');
+console.log('camino ok');
